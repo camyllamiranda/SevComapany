@@ -1,0 +1,507 @@
+DROP DATABASE IF EXISTS bd_sevcompany;
+CREATE DATABASE bd_sevcompany;
+USE bd_sevcompany;
+
+CREATE TABLE Cliente (
+    id_cliente INT NOT NULL AUTO_INCREMENT,
+    nome VARCHAR(100) NOT NULL,
+    telefone VARCHAR(11) NULL,
+    cpf CHAR(11) NULL,
+    cidade VARCHAR(80) NULL,
+    estado CHAR(2) NULL,
+
+    CONSTRAINT pk_cliente PRIMARY KEY (id_cliente),
+    CONSTRAINT uq_cliente_cpf UNIQUE (cpf),
+    CONSTRAINT ck_cliente_nome CHECK (TRIM(nome) <> ''),
+    CONSTRAINT ck_cliente_telefone CHECK (telefone REGEXP '^[0-9]{10,11}$'),
+    CONSTRAINT ck_cliente_cpf CHECK (cpf REGEXP '^[0-9]{11}$'),
+    CONSTRAINT ck_cliente_estado CHECK (estado REGEXP '^[A-Z]{2}$')
+);
+
+CREATE TABLE Peca (
+    id_peca INT NOT NULL AUTO_INCREMENT,
+    nome VARCHAR(100) NOT NULL,
+    marca VARCHAR(80) NOT NULL,
+    categoria VARCHAR(50) NOT NULL,
+    tamanho VARCHAR(20) NOT NULL,
+    cor VARCHAR(40) NOT NULL,
+    condicao VARCHAR(30) NOT NULL,
+    data_compra DATE NOT NULL,
+    valor_euro DECIMAL(10,2) NOT NULL,
+    cotacao_euro DECIMAL(10,4) NOT NULL,
+    custo_real DECIMAL(10,2) NOT NULL DEFAULT 0,
+    situacao VARCHAR(20) NOT NULL DEFAULT 'COMPRADA',
+
+    CONSTRAINT pk_peca PRIMARY KEY (id_peca),
+    CONSTRAINT ck_peca_valor_euro CHECK (valor_euro > 0),
+    CONSTRAINT ck_peca_cotacao_euro CHECK (cotacao_euro > 0),
+    CONSTRAINT ck_peca_custo_real CHECK (custo_real >= 0),
+    CONSTRAINT ck_peca_situacao CHECK (
+        situacao IN ('COMPRADA', 'EM_TRANSITO', 'DISPONIVEL', 'VENDIDA')
+    )
+);
+
+CREATE TABLE Venda (
+    id_venda INT NOT NULL AUTO_INCREMENT,
+    id_cliente INT NOT NULL,
+    id_peca INT NOT NULL,
+    data_venda DATE NOT NULL,
+    valor_venda DECIMAL(10,2) NOT NULL,
+    forma_pagamento VARCHAR(15) NOT NULL,
+
+    CONSTRAINT pk_venda PRIMARY KEY (id_venda),
+    CONSTRAINT uq_venda_peca UNIQUE (id_peca),
+    CONSTRAINT fk_venda_cliente FOREIGN KEY (id_cliente)
+        REFERENCES Cliente (id_cliente),
+    CONSTRAINT fk_venda_peca FOREIGN KEY (id_peca)
+        REFERENCES Peca (id_peca),
+    CONSTRAINT ck_venda_valor CHECK (valor_venda > 0),
+    CONSTRAINT ck_venda_forma_pagamento CHECK (
+        forma_pagamento IN ('PIX', 'DINHEIRO', 'CARTAO')
+    )
+);
+
+CREATE TABLE Despesa (
+    id_despesa INT NOT NULL AUTO_INCREMENT,
+    descricao VARCHAR(200) NOT NULL,
+    categoria VARCHAR(30) NOT NULL,
+    data_despesa DATE NOT NULL,
+    valor DECIMAL(10,2) NOT NULL,
+
+    CONSTRAINT pk_despesa PRIMARY KEY (id_despesa),
+    CONSTRAINT ck_despesa_descricao CHECK (TRIM(descricao) <> ''),
+    CONSTRAINT ck_despesa_valor CHECK (valor > 0),
+    CONSTRAINT ck_despesa_categoria CHECK (
+        categoria IN ('FRETE', 'TAXA_IMPORTACAO', 'EMBALAGEM', 'MARKETING', 'OUTROS')
+    )
+);
+
+DELIMITER $$
+
+CREATE PROCEDURE PROC_INSERIR_CLIENTE(
+    IN p_nome VARCHAR(100),
+    IN p_telefone VARCHAR(11),
+    IN p_cpf CHAR(11),
+    IN p_cidade VARCHAR(80),
+    IN p_estado CHAR(2)
+)
+BEGIN
+    INSERT INTO Cliente (nome, telefone, cpf, cidade, estado)
+    VALUES (p_nome, p_telefone, p_cpf, p_cidade, p_estado);
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_CONSULTAR_CLIENTES()
+BEGIN
+    SELECT id_cliente, nome, telefone, cpf, cidade, estado
+    FROM Cliente
+    ORDER BY id_cliente;
+END $$
+
+CREATE PROCEDURE PROC_ALTERAR_CLIENTE(
+    IN p_id_cliente INT,
+    IN p_nome VARCHAR(100),
+    IN p_telefone VARCHAR(11),
+    IN p_cpf CHAR(11),
+    IN p_cidade VARCHAR(80),
+    IN p_estado CHAR(2)
+)
+BEGIN
+    UPDATE Cliente
+    SET nome = p_nome,
+        telefone = p_telefone,
+        cpf = p_cpf,
+        cidade = p_cidade,
+        estado = p_estado
+    WHERE id_cliente = p_id_cliente;
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_REMOVER_CLIENTE(IN p_id_cliente INT)
+BEGIN
+    DELETE FROM Cliente
+    WHERE id_cliente = p_id_cliente;
+    COMMIT;
+END $$
+
+CREATE FUNCTION FN_TOTAL_CLIENTES()
+RETURNS INT
+READS SQL DATA
+BEGIN
+    DECLARE v_total INT;
+
+    SELECT COUNT(*) INTO v_total
+    FROM Cliente;
+
+    RETURN v_total;
+END $$
+
+CREATE FUNCTION FN_CALCULAR_CUSTO_REAL(
+    p_valor_euro DECIMAL(10,2),
+    p_cotacao_euro DECIMAL(10,4)
+)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    RETURN ROUND(p_valor_euro * p_cotacao_euro, 2);
+END $$
+
+CREATE PROCEDURE PROC_INSERIR_PECA(
+    IN p_nome VARCHAR(100),
+    IN p_marca VARCHAR(80),
+    IN p_categoria VARCHAR(50),
+    IN p_tamanho VARCHAR(20),
+    IN p_cor VARCHAR(40),
+    IN p_condicao VARCHAR(30),
+    IN p_data_compra DATE,
+    IN p_valor_euro DECIMAL(10,2),
+    IN p_cotacao_euro DECIMAL(10,4),
+    IN p_situacao VARCHAR(20)
+)
+BEGIN
+    INSERT INTO Peca (
+        nome, marca, categoria, tamanho, cor, condicao,
+        data_compra, valor_euro, cotacao_euro, situacao
+    ) VALUES (
+        p_nome, p_marca, p_categoria, p_tamanho, p_cor, p_condicao,
+        p_data_compra, p_valor_euro, p_cotacao_euro, p_situacao
+    );
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_CONSULTAR_PECAS()
+BEGIN
+    SELECT id_peca, nome, marca, categoria, tamanho, cor, condicao,
+           data_compra, valor_euro, cotacao_euro, custo_real, situacao
+    FROM Peca
+    ORDER BY id_peca;
+END $$
+
+CREATE PROCEDURE PROC_ALTERAR_PECA(
+    IN p_id_peca INT,
+    IN p_nome VARCHAR(100),
+    IN p_marca VARCHAR(80),
+    IN p_categoria VARCHAR(50),
+    IN p_tamanho VARCHAR(20),
+    IN p_cor VARCHAR(40),
+    IN p_condicao VARCHAR(30),
+    IN p_data_compra DATE,
+    IN p_valor_euro DECIMAL(10,2),
+    IN p_cotacao_euro DECIMAL(10,4),
+    IN p_situacao VARCHAR(20)
+)
+BEGIN
+    UPDATE Peca
+    SET nome = p_nome,
+        marca = p_marca,
+        categoria = p_categoria,
+        tamanho = p_tamanho,
+        cor = p_cor,
+        condicao = p_condicao,
+        data_compra = p_data_compra,
+        valor_euro = p_valor_euro,
+        cotacao_euro = p_cotacao_euro,
+        situacao = p_situacao
+    WHERE id_peca = p_id_peca;
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_REMOVER_PECA(IN p_id_peca INT)
+BEGIN
+    DELETE FROM Peca
+    WHERE id_peca = p_id_peca;
+    COMMIT;
+END $$
+
+CREATE FUNCTION FN_TOTAL_PECAS()
+RETURNS INT
+READS SQL DATA
+BEGIN
+    DECLARE v_total INT;
+
+    SELECT COUNT(*) INTO v_total
+    FROM Peca;
+
+    RETURN v_total;
+END $$
+
+CREATE PROCEDURE PROC_INSERIR_VENDA(
+    IN p_id_cliente INT,
+    IN p_id_peca INT,
+    IN p_data_venda DATE,
+    IN p_valor_venda DECIMAL(10,2),
+    IN p_forma_pagamento VARCHAR(15)
+)
+BEGIN
+    INSERT INTO Venda (id_cliente, id_peca, data_venda, valor_venda, forma_pagamento)
+    VALUES (p_id_cliente, p_id_peca, p_data_venda, p_valor_venda, p_forma_pagamento);
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_CONSULTAR_VENDAS()
+BEGIN
+    SELECT v.id_venda, v.id_cliente, c.nome AS nome_cliente,
+           v.id_peca, CONCAT(p.nome, ' ', p.marca) AS descricao_peca,
+           v.data_venda, v.valor_venda, v.forma_pagamento
+    FROM Venda v
+    INNER JOIN Cliente c ON c.id_cliente = v.id_cliente
+    INNER JOIN Peca p ON p.id_peca = v.id_peca
+    ORDER BY v.id_venda;
+END $$
+
+CREATE PROCEDURE PROC_ALTERAR_VENDA(
+    IN p_id_venda INT,
+    IN p_id_cliente INT,
+    IN p_id_peca INT,
+    IN p_data_venda DATE,
+    IN p_valor_venda DECIMAL(10,2),
+    IN p_forma_pagamento VARCHAR(15)
+)
+BEGIN
+    UPDATE Venda
+    SET id_cliente = p_id_cliente,
+        id_peca = p_id_peca,
+        data_venda = p_data_venda,
+        valor_venda = p_valor_venda,
+        forma_pagamento = p_forma_pagamento
+    WHERE id_venda = p_id_venda;
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_REMOVER_VENDA(IN p_id_venda INT)
+BEGIN
+    DELETE FROM Venda
+    WHERE id_venda = p_id_venda;
+    COMMIT;
+END $$
+
+CREATE FUNCTION FN_TOTAL_VENDAS()
+RETURNS INT
+READS SQL DATA
+BEGIN
+    DECLARE v_total INT;
+
+    SELECT COUNT(*) INTO v_total
+    FROM Venda;
+
+    RETURN v_total;
+END $$
+
+CREATE PROCEDURE PROC_INSERIR_DESPESA(
+    IN p_descricao VARCHAR(200),
+    IN p_categoria VARCHAR(30),
+    IN p_data_despesa DATE,
+    IN p_valor DECIMAL(10,2)
+)
+BEGIN
+    INSERT INTO Despesa (descricao, categoria, data_despesa, valor)
+    VALUES (p_descricao, p_categoria, p_data_despesa, p_valor);
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_CONSULTAR_DESPESAS()
+BEGIN
+    SELECT id_despesa, descricao, categoria, data_despesa, valor
+    FROM Despesa
+    ORDER BY id_despesa;
+END $$
+
+CREATE PROCEDURE PROC_ALTERAR_DESPESA(
+    IN p_id_despesa INT,
+    IN p_descricao VARCHAR(200),
+    IN p_categoria VARCHAR(30),
+    IN p_data_despesa DATE,
+    IN p_valor DECIMAL(10,2)
+)
+BEGIN
+    UPDATE Despesa
+    SET descricao = p_descricao,
+        categoria = p_categoria,
+        data_despesa = p_data_despesa,
+        valor = p_valor
+    WHERE id_despesa = p_id_despesa;
+    COMMIT;
+END $$
+
+CREATE PROCEDURE PROC_REMOVER_DESPESA(IN p_id_despesa INT)
+BEGIN
+    DELETE FROM Despesa
+    WHERE id_despesa = p_id_despesa;
+    COMMIT;
+END $$
+
+CREATE FUNCTION FN_TOTAL_DESPESAS()
+RETURNS INT
+READS SQL DATA
+BEGIN
+    DECLARE v_total INT;
+
+    SELECT COUNT(*) INTO v_total
+    FROM Despesa;
+
+    RETURN v_total;
+END $$
+
+CREATE PROCEDURE PROC_LUCRO_POR_MES(IN p_ano INT)
+BEGIN
+    SELECT mes, total_vendido, custo_pecas, total_despesas,
+           total_vendido - custo_pecas - total_despesas AS lucro
+    FROM (
+        SELECT meses.mes,
+            (SELECT IFNULL(SUM(v.valor_venda), 0)
+               FROM Venda v
+              WHERE YEAR(v.data_venda) = p_ano
+                AND MONTH(v.data_venda) = meses.mes) AS total_vendido,
+            (SELECT IFNULL(SUM(p.custo_real), 0)
+               FROM Venda v
+              INNER JOIN Peca p ON p.id_peca = v.id_peca
+              WHERE YEAR(v.data_venda) = p_ano
+                AND MONTH(v.data_venda) = meses.mes) AS custo_pecas,
+            (SELECT IFNULL(SUM(d.valor), 0)
+               FROM Despesa d
+              WHERE YEAR(d.data_despesa) = p_ano
+                AND MONTH(d.data_despesa) = meses.mes) AS total_despesas
+        FROM (
+            SELECT 1 AS mes UNION ALL SELECT 2 UNION ALL SELECT 3
+            UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6
+            UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+            UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+        ) meses
+    ) resumo
+    ORDER BY mes;
+END $$
+
+CREATE FUNCTION FN_LUCRO_DO_ANO(p_ano INT)
+RETURNS DECIMAL(10,2)
+READS SQL DATA
+BEGIN
+    DECLARE v_total_vendido DECIMAL(10,2);
+    DECLARE v_custo_pecas DECIMAL(10,2);
+    DECLARE v_total_despesas DECIMAL(10,2);
+
+    SELECT IFNULL(SUM(v.valor_venda), 0), IFNULL(SUM(p.custo_real), 0)
+    INTO v_total_vendido, v_custo_pecas
+    FROM Venda v
+    INNER JOIN Peca p ON p.id_peca = v.id_peca
+    WHERE YEAR(v.data_venda) = p_ano;
+
+    SELECT IFNULL(SUM(valor), 0) INTO v_total_despesas
+    FROM Despesa
+    WHERE YEAR(data_despesa) = p_ano;
+
+    RETURN v_total_vendido - v_custo_pecas - v_total_despesas;
+END $$
+
+CREATE TRIGGER TRG_CALCULAR_CUSTO_PECA_NOVA
+BEFORE INSERT ON Peca
+FOR EACH ROW
+BEGIN
+    IF NEW.valor_euro IS NULL OR NEW.valor_euro <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Valor em euro deve ser maior que zero';
+    END IF;
+
+    IF NEW.cotacao_euro IS NULL OR NEW.cotacao_euro <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cotacao do euro deve ser maior que zero';
+    END IF;
+
+    SET NEW.custo_real = FN_CALCULAR_CUSTO_REAL(NEW.valor_euro, NEW.cotacao_euro);
+END $$
+
+CREATE TRIGGER TRG_CALCULAR_CUSTO_PECA_ALTERADA
+BEFORE UPDATE ON Peca
+FOR EACH ROW
+BEGIN
+    IF NEW.valor_euro IS NULL OR NEW.valor_euro <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Valor em euro deve ser maior que zero';
+    END IF;
+
+    IF NEW.cotacao_euro IS NULL OR NEW.cotacao_euro <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cotacao do euro deve ser maior que zero';
+    END IF;
+
+    IF OLD.situacao = 'VENDIDA' AND NEW.situacao <> 'VENDIDA'
+       AND EXISTS (SELECT 1 FROM Venda WHERE id_peca = OLD.id_peca) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Peca com venda registrada deve continuar VENDIDA';
+    END IF;
+
+    SET NEW.custo_real = FN_CALCULAR_CUSTO_REAL(NEW.valor_euro, NEW.cotacao_euro);
+END $$
+
+CREATE TRIGGER TRG_VALIDAR_VENDA_NOVA
+BEFORE INSERT ON Venda
+FOR EACH ROW
+BEGIN
+    DECLARE v_situacao_peca VARCHAR(20);
+
+    IF NEW.valor_venda IS NULL OR NEW.valor_venda <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Valor da venda deve ser maior que zero';
+    END IF;
+
+    SELECT situacao INTO v_situacao_peca
+    FROM Peca
+    WHERE id_peca = NEW.id_peca;
+
+    IF v_situacao_peca = 'VENDIDA' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Esta peca ja foi vendida';
+    END IF;
+
+    IF NEW.data_venda IS NULL THEN
+        SET NEW.data_venda = CURDATE();
+    END IF;
+END $$
+
+CREATE TRIGGER TRG_MARCAR_PECA_VENDIDA
+AFTER INSERT ON Venda
+FOR EACH ROW
+BEGIN
+    UPDATE Peca
+    SET situacao = 'VENDIDA'
+    WHERE id_peca = NEW.id_peca;
+END $$
+
+CREATE TRIGGER TRG_VALIDAR_VENDA_ALTERADA
+BEFORE UPDATE ON Venda
+FOR EACH ROW
+BEGIN
+    DECLARE v_situacao_peca VARCHAR(20);
+
+    IF NEW.valor_venda IS NULL OR NEW.valor_venda <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Valor da venda deve ser maior que zero';
+    END IF;
+
+    IF NEW.id_peca <> OLD.id_peca THEN
+        SELECT situacao INTO v_situacao_peca
+        FROM Peca
+        WHERE id_peca = NEW.id_peca;
+
+        IF v_situacao_peca = 'VENDIDA' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Esta peca ja foi vendida';
+        END IF;
+    END IF;
+END $$
+
+CREATE TRIGGER TRG_TROCAR_PECA_DA_VENDA
+AFTER UPDATE ON Venda
+FOR EACH ROW
+BEGIN
+    IF NEW.id_peca <> OLD.id_peca THEN
+        UPDATE Peca
+        SET situacao = 'DISPONIVEL'
+        WHERE id_peca = OLD.id_peca;
+
+        UPDATE Peca
+        SET situacao = 'VENDIDA'
+        WHERE id_peca = NEW.id_peca;
+    END IF;
+END $$
+
+CREATE TRIGGER TRG_DEVOLVER_PECA_DISPONIVEL
+AFTER DELETE ON Venda
+FOR EACH ROW
+BEGIN
+    UPDATE Peca
+    SET situacao = 'DISPONIVEL'
+    WHERE id_peca = OLD.id_peca;
+END $$
+
+DELIMITER ;
